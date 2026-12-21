@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101116">
+<title>B站直播监控室</title>
+<style>
+:root{color-scheme:dark;--bg:#101116;--panel:#191b23;--line:#2b2e39;--muted:#9ba1b2;--accent:#fb7299}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f5f8;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:#14151bea;backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:14px clamp(14px,3vw,32px)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.brand{font-size:19px;font-weight:750;letter-spacing:.2px}.brand b{color:var(--accent)}
+main{max-width:1500px;margin:auto;padding:20px clamp(12px,2vw,28px) 40px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--panel);border:1px solid var(--line);padding:12px;border-radius:14px}
+input{flex:1;min-width:210px;background:#101116;color:white;border:1px solid var(--line);border-radius:9px;padding:11px 12px;outline:none}
+input:focus{border-color:var(--accent)}button{cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:#252833;color:#f5f5f7;font-weight:600}
+button.primary{background:var(--accent);border-color:var(--accent);color:#171018}button:hover{filter:brightness(1.12)}button.active{border-color:var(--accent);color:#ff9cba}
+.note{color:var(--muted);font-size:12px;margin:10px 2px 16px}.section{display:flex;justify-content:space-between;align-items:center;margin:18px 2px 10px;gap:10px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid[data-layout="1"]{grid-template-columns:1fr}.grid[data-layout="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}.grid[data-layout="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}.grid[data-layout="6"],.grid[data-layout="9"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tile{min-width:0;background:#171922;border:1px solid var(--line);border-radius:13px;overflow:hidden}.tilehead{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;gap:8px}.roomtitle{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tileactions{display:flex;gap:5px;flex-shrink:0}.tileactions button{font-size:11px;padding:5px 7px}.frame{position:relative;aspect-ratio:16/9;background:#08090d}.frame iframe{width:100%;height:100%;border:0;position:absolute;inset:0}.empty{display:grid;place-items:center;text-align:center;min-height:260px;border:1px dashed #3b3e4b;border-radius:14px;color:var(--muted);padding:24px}
+.empty strong{display:block;color:#eee;font-size:17px;margin-bottom:6px}
+.footer{margin-top:20px;color:var(--muted);font-size:12px;line-height:1.7}
+@media(max-width:760px){.grid[data-layout="6"],.grid[data-layout="9"]{grid-template-columns:repeat(2,minmax(0,1fr))}.grid[data-layout="1"]{grid-template-columns:1fr}.grid[data-layout="2"],.grid[data-layout="4"]{grid-template-columns:1fr}.brand{font-size:17px}}
+@media(max-width:420px){.grid[data-layout="6"],.grid[data-layout="9"]{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div class="top"><div class="brand"><b>●</b> B站直播监控室</div><div style="color:#9ba1b2;font-size:12px">多窗口 · 自定义布局 · 本地保存</div></div></header>
+<main>
+  <div class="toolbar">
+    <input id="roomInput" placeholder="粘贴 B 站直播间链接或输入房间号，例如 6" aria-label="直播间链接或房间号">
+    <button class="primary" id="addBtn">＋ 添加直播间</button>
+    <button id="clearBtn">清空全部</button>
+  </div>
+  <div class="note">支持输入直播间网址或房间号。添加后会尝试通过 B 站官方嵌入播放器加载。</div>
+  <div class="section"><strong>窗口布局</strong><div id="layouts">
+    <button data-n="1">1 宫格</button><button data-n="2">2 宫格</button><button data-n="4" class="active">4 宫格</button><button data-n="6">6 宫格</button><button data-n="9">9 宫格</button>
+  </div></div>
+  <div id="grid" class="grid" data-layout="4"></div>
+  <div id="empty" class="empty"><div><strong>还没有添加直播间</strong>在上方输入 B 站房间号，开始搭建你的多窗口直播页面。</div></div>
+  <div class="footer">
+    提示：播放器由哔哩哔哩提供，部分直播间可能因登录状态、版权、地区、浏览器第三方 Cookie 或平台嵌入限制而无法播放。请在播放器内使用官方音量控制；由于跨域安全限制，本页面不能可靠地远程调节嵌入播放器的音量。<br>
+    本页面不会收集你的 B 站账号密码；直播间列表仅保存在当前浏览器本地。
+  </div>
+</main>
+<script>
+const KEY='bili-live-wall-rooms-v1';
+let rooms=[]; let layout=4;
+const $=s=>document.querySelector(s);
+function roomId(value){
+  const s=value.trim();
+  const m=s.match(/(?:live\.bilibili\.com\/)(\d+)/i) || s.match(/(?:^|[?&])(?:room_id|cid)=(\d+)/i) || s.match(/^\d+$/);
+  return m ? (m[1]||m[0]) : null;
+}
+function save(){localStorage.setItem(KEY,JSON.stringify({rooms,layout}));}
+function playerUrl(id){return 'https://www.bilibili.com/blackboard/live/live-activity-player.html?cid='+encodeURIComponent(id)+'&quality=0&danmaku=0';}
+function render(){
+  const grid=$('#grid'); grid.innerHTML=''; grid.dataset.layout=String(layout);
+  $('#empty').style.display=rooms.length?'none':'grid';
+  document.querySelectorAll('#layouts button').forEach(b=>b.classList.toggle('active',Number(b.dataset.n)===layout));
+  rooms.forEach((id,index)=>{
+    const tile=document.createElement('section'); tile.className='tile';
+    const head=document.createElement('div');head.className='tilehead';
+    const title=document.createElement('div');title.className='roomtitle';title.textContent='直播间 '+id;
+    const actions=document.createElement('div');actions.className='tileactions';
+    const open=document.createElement('button');open.textContent='原站打开';open.onclick=()=>window.open('https://live.bilibili.com/'+encodeURIComponent(id),'_blank','noopener');
+    const remove=document.createElement('button');remove.textContent='移除';remove.onclick=()=>{rooms.splice(index,1);save();render();};
+    actions.append(open,remove);head.append(title,actions);
+    const frame=document.createElement('div');frame.className='frame';
+    const iframe=document.createElement('iframe');iframe.src=playerUrl(id);iframe.allow='autoplay; fullscreen; picture-in-picture';iframe.allowFullscreen=true;iframe.loading=index>3?'lazy':'eager';iframe.referrerPolicy='strict-origin-when-cross-origin';iframe.title='B站直播间 '+id;
+    frame.append(iframe);tile.append(head,frame);grid.append(tile);
+  });
+}
+function add(){
+  const raw=$('#roomInput').value;const id=roomId(raw);
+  if(!id){alert('没有识别出房间号。请粘贴 live.bilibili.com/房间号 链接，或直接输入数字房间号。');return;}
+  if(rooms.includes(id)){alert('这个直播间已经添加过了。');return;}
+  if(rooms.length>=9){alert('最多保存 9 个直播间，请先移除一个。');return;}
+  rooms.push(id);$('#roomInput').value='';save();render();
+}
+$('#addBtn').onclick=add;$('#roomInput').addEventListener('keydown',e=>{if(e.key==='Enter')add()});
+$('#clearBtn').onclick=()=>{if(confirm('确定清空全部直播间吗？')){rooms=[];save();render();}};
+document.querySelectorAll('#layouts button').forEach(b=>b.onclick=()=>{layout=Number(b.dataset.n);save();render();});
+try{const old=JSON.parse(localStorage.getItem(KEY)||'{}');rooms=Array.isArray(old.rooms)?old.rooms.filter(x=>/^\d+$/.test(String(x))).slice(0,9):[];layout=[1,2,4,6,9].includes(old.layout)?old.layout:4;}catch(e){}
+render();
+</script>
+</body></html>
